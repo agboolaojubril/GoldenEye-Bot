@@ -5,6 +5,19 @@ env/
 .env.*
 !.env.example
 
+# Local credentials and private keys
+/secrets/
+/credentials/
+credentials.json
+secrets.json
+service-account*.json
+*.secret
+*.secrets
+*.pem
+*.key
+*.p12
+*.pfx
+
 __pycache__/
 *.py[cod]
 *.egg-info/
