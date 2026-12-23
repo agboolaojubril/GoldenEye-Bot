@@ -12,6 +12,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
 class TradingMode(str, Enum):
     ANALYSIS_ONLY = "ANALYSIS_ONLY"
+    HUMAN_APPROVED_DEMO = "HUMAN_APPROVED_DEMO"
     DEMO_AUTONOMOUS = "DEMO_AUTONOMOUS"
     LIVE_AUTONOMOUS = "LIVE_AUTONOMOUS"
 
@@ -68,6 +69,19 @@ class AISettings(BaseSettings):
 
     provider: str = "none"
     api_key: SecretStr | None = None
+    base_url: str = "https://api.openai.com/v1/chat/completions"
+    model: str = "gpt-4o-mini"
+    timeout_seconds: float = 10.0
+
+
+class NewsSettings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_prefix="GOLDEN_EYE_NEWS_", env_file=".env", env_file_encoding="utf-8", extra="ignore"
+    )
+
+    provider: str = "none"
+    file_path: str | None = None
+    max_staleness_seconds: int = 3600
 
 
 class Settings(BaseModel):
@@ -75,13 +89,14 @@ class Settings(BaseModel):
     mt5: MT5Settings = Field(default_factory=MT5Settings)
     dashboard: DashboardSettings = Field(default_factory=DashboardSettings)
     ai: AISettings = Field(default_factory=AISettings)
+    news: NewsSettings = Field(default_factory=NewsSettings)
 
     @property
     def mode_blockers(self) -> tuple[str, ...]:
         requested = self.core.trading_mode
         if requested is TradingMode.ANALYSIS_ONLY:
             return ()
-        if requested is TradingMode.DEMO_AUTONOMOUS:
+        if requested in {TradingMode.HUMAN_APPROVED_DEMO, TradingMode.DEMO_AUTONOMOUS}:
             return () if self.core.demo_authorized else ("DEMO_AUTHORIZED=false",)
         blockers = [
             name

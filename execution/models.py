@@ -16,6 +16,7 @@ class OrderRequest:
     take_profit: float
     deviation_points: int = 20
     comment: str = "GOLDEN_EYE"
+    client_order_id: str = ""
 
 
 @dataclass(frozen=True)
@@ -38,6 +39,9 @@ class ExecutionDecision:
     retcode: int | None
     comment: str
     reasons: tuple[str, ...] = ()
+    deal_ticket: int | None = None
+    filled_price: float | None = None
+    slippage_points: float | None = None
 
 
 @dataclass(frozen=True)

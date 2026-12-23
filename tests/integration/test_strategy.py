@@ -48,8 +48,8 @@ def test_strategy_evaluates_live_report_without_orders(live_inputs) -> None:
     assert result.symbol == "XAUUSD"
     assert len(result.proposals) + len(result.rejected) >= 1
     for proposal in result.proposals:
-        assert proposal.score >= 70
-        assert proposal.risk_reward >= 2.0
+        assert proposal.score >= 80
+        assert proposal.risk_reward >= 4.0
         assert proposal.entry > 0
         if proposal.direction.value == "BULLISH":
             assert proposal.stop_loss < proposal.entry < proposal.take_profit

@@ -50,7 +50,7 @@ def test_bullish_setup_produces_structured_proposal() -> None:
     assert proposal.entry == 2000.0
     assert proposal.stop_loss < proposal.entry
     assert proposal.take_profit > proposal.entry
-    assert proposal.risk_reward >= 2.0
+    assert proposal.risk_reward >= 4.0
     assert proposal.session == "LONDON"
     assert proposal.volatility_regime == "NORMAL"
 
@@ -64,7 +64,7 @@ def test_bearish_setup_produces_structured_proposal() -> None:
     assert proposal.direction.value == "BEARISH"
     assert proposal.stop_loss > proposal.entry
     assert proposal.take_profit < proposal.entry
-    assert proposal.risk_reward >= 2.0
+    assert proposal.risk_reward >= 4.0
 
 
 def test_higher_timeframe_conflict_is_rejected() -> None:
@@ -167,6 +167,6 @@ def test_low_score_setup_is_rejected_with_missing_checks() -> None:
 
     assert result.proposals == ()
     rejected = result.rejected[0]
-    assert rejected.score < 70
+    assert rejected.score < 80
     assert "liquidity_sweep" in rejected.reasons
     assert "structure_confirmation" in rejected.reasons

@@ -50,6 +50,26 @@ export interface Signal {
   risk_status: string;
   risk_reasons: string[];
   lot_size: number | null;
+  approval_key: string | null;
+  icc_phase: string;
+  amd_phase: string;
+  entry_model: string;
+}
+
+export interface PendingApproval {
+  event_key: string;
+  event_type: string;
+  event_time: number;
+  symbol: string;
+  direction: string;
+  status: string;
+  score: number | null;
+  volume: number | null;
+  entry: number | null;
+  stop_loss: number | null;
+  take_profit: number | null;
+  risk_amount: number | null;
+  details: Record<string, unknown>;
 }
 
 export interface TimeframeSummary {
@@ -97,6 +117,27 @@ export interface DashboardData {
     reasons: string[];
     created_at: number;
   }>;
+  pending_approvals: PendingApproval[];
+  reconciliation: {
+    pending_dispatches: number;
+    pending_keys: string[];
+    protection_alerts: Record<string, unknown>[];
+  };
+  news: {
+    allow_new_entries: boolean;
+    reasons: string[];
+    blocking_events: Array<{
+      event_id: string;
+      time: number;
+      currency: string;
+      impact: string;
+      title: string;
+      source: string;
+    }>;
+    calendar_available: boolean;
+    calendar_reliable: boolean;
+    fetched_at: number;
+  };
   positions: Position[];
   history: JournalEvent[];
   journal: JournalEvent[];

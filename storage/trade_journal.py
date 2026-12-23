@@ -80,6 +80,23 @@ class TradeJournal:
             rows = session.scalars(statement).all()
         return tuple(self._to_event(row) for row in rows)
 
+    def event_by_key(self, event_key: str) -> JournalEvent | None:
+        with session_scope(self.factory) as session:
+            row = session.scalar(
+                select(TradeJournalRow).where(TradeJournalRow.event_key == event_key)
+            )
+        return self._to_event(row) if row is not None else None
+
+    def pending_approval_requests(self, *, symbol: str | None = None, limit: int = 50) -> tuple[JournalEvent, ...]:
+        requests = self.events(event_type="approval_request", limit=limit)
+        if symbol is not None:
+            requests = tuple(item for item in requests if item.symbol == symbol)
+        pending: list[JournalEvent] = []
+        for request in requests:
+            if self.event_by_key(f"approval-resolution:{request.event_key}") is None:
+                pending.append(request)
+        return tuple(pending)
+
     def closed_trade_profits(self) -> tuple[float, ...]:
         with session_scope(self.factory) as session:
             rows = session.execute(

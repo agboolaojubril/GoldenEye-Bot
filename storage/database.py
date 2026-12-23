@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from contextlib import contextmanager
+from pathlib import Path
 from typing import Iterator
 
 from sqlalchemy import create_engine, text
@@ -17,6 +18,9 @@ _SESSION_FACTORY: sessionmaker[Session] | None = None
 def build_engine(db_url: str) -> Engine:
     options: dict = {"echo": False, "future": True}
     if db_url.startswith("sqlite"):
+        path = db_url.split("sqlite:///", 1)[-1].split("?", 1)[0]
+        if path and path != ":memory:":
+            Path(path).parent.mkdir(parents=True, exist_ok=True)
         options["connect_args"] = {"check_same_thread": False}
     return create_engine(db_url, **options)
 

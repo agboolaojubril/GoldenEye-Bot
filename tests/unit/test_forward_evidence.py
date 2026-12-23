@@ -65,7 +65,7 @@ def _decision(
     *,
     decision_time: int = _BASE_TIME,
     direction: str = "BULLISH",
-    stop_loss: float = 1995.0,
+    stop_loss: float = 1998.0,
     take_profit: float = 2012.0,
     lot_size: float = 0.01,
 ) -> ForwardDecision:
@@ -86,7 +86,7 @@ def _decision(
         planned_entry=2000.0,
         stop_loss=stop_loss,
         take_profit=take_profit,
-        risk_amount=3.91,
+        risk_amount=1.56,
         status="pending",
         details={"planned_entry": 2000.0, "spread_points": 15},
     )
@@ -113,7 +113,7 @@ def test_forward_decision_is_idempotent_and_resolves_stop_first() -> None:
     assert outcome.status == "closed"
     assert outcome.reason == "stop_loss"
     assert outcome.entry == pytest.approx(2000.25)
-    assert outcome.exit_price == pytest.approx(1994.90)
+    assert outcome.exit_price == pytest.approx(1997.9)
     assert outcome.profit < 0
     assert outcome.commission == pytest.approx(0.07)
     assert outcome.slippage_cost > 0
@@ -165,7 +165,7 @@ def test_forward_resolution_cancels_wide_spread_or_below_minimum_rr() -> None:
     assert outcome.status == "cancelled"
     assert outcome.reason == "spread_too_wide"
 
-    narrow_rr = _decision(stop_loss=1999.9, take_profit=2000.5)
+    narrow_rr = _decision(stop_loss=1995.0, take_profit=2010.0)
     regular = (_candle(0, open_price=2000.0, high=2006.0, low=1999.0, close=2001.0),)
     outcome = resolve_paper_trade(
         narrow_rr, regular, _spec(), costs=_costs(), broker_hours=_hours()

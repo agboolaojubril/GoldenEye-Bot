@@ -10,7 +10,7 @@ class RiskLimits:
     max_weekly_loss: float = 0.015
     max_trades_per_day: int = 2
     max_positions: int = 1
-    max_consecutive_losses: int = 3
+    max_consecutive_losses: int = 2
     mandatory_stop_loss: bool = True
     martingale_permitted: bool = False
     grid_permitted: bool = False

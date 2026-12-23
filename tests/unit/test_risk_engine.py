@@ -148,3 +148,12 @@ def test_risk_engine_applies_exposure_limit() -> None:
 
     assert len(result.approved) == 1
     assert result.approved[0].lot_size == 0.10
+
+
+def test_risk_engine_rejects_consecutive_loss_limit() -> None:
+    result = RiskEngine().evaluate(
+        _proposal(), _context(consecutive_losses=2), _symbol_spec()
+    )
+
+    assert result.approved == ()
+    assert "consecutive_loss_limit_reached" in result.rejected[0].reasons

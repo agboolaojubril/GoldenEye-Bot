@@ -22,6 +22,9 @@ class RiskEngine:
 
         if context.emergency_stop:
             reasons.append("emergency_stop_active")
+        if context.news_block_reasons:
+            reasons.append("news_restriction_active")
+            reasons.extend(context.news_block_reasons)
         if context.balance <= 0 or context.equity <= 0:
             reasons.append("invalid_account_equity")
         if context.open_positions >= self.limits.max_positions:

@@ -2,7 +2,7 @@
 
 Autonomous, conservative XAUUSD trading system built around MetaTrader 5. **Educational project in early development — no live trading is enabled.**
 
-## Current status: Stage 14 (Dashboard Advisory & Forward Evidence) + Stage 9 robustness check
+## Current status: Stage 15 (Delivery Sign-off) + Stage 9 robustness check
 
 | Item | Status |
 |---|---|
@@ -70,6 +70,14 @@ Autonomous, conservative XAUUSD trading system built around MetaTrader 5. **Educ
 | Stage 13 unit and live CLI coverage | Done — 146 passed |
 | Dashboard read-only advisory notes and forward paper evidence panel | Done |
 | Stage 14 API, live snapshot and frontend build coverage | Done — 147 passed |
+| Aligned master risk/strategy defaults and ICC/AMD mandatory gate | Done |
+| Fail-closed economic news calendar gate | Done |
+| Human-approved demo execution path with idempotency and revalidation | Done |
+| Execution tags, duplicate suppression, slippage checks and restart reconciliation | Done |
+| Loopback dashboard authentication with fail-closed mutations | Done |
+| Optional read-only external AI advisory with deterministic fallback | Done |
+| Loopback desktop launcher and PyInstaller spec | Done |
+| Stage 15 full verification | Done — 191 passed |
 
 ## Design rules
 
@@ -112,7 +120,7 @@ monitoring/          Health checks, alerts, persistent emergency stop
 storage/             Database engine, ORM models, candle repository
 backend/             FastAPI application, schemas, services
 frontend/            React + TypeScript trading dashboard
-desktop/             Tauri/Electron shell (later stage)
+desktop/             Loopback single-process launcher and PyInstaller spec
 tests/               unit / integration / backtesting
 data/                Local SQLite database (ignored by Git)
 logs/                Rotating log files (ignored by Git)
@@ -176,11 +184,24 @@ npm run dev
 
 Open the loopback URL printed by Vite (normally `http://127.0.0.1:5173`). The dashboard refreshes its verified MT5 and local SQLite snapshot every 15 seconds. Use **Sync MT5 history** to import closed trades into the local journal. The emergency shutdown control only latches the existing risk/execution veto; clearing it still requires `main.py --clear-emergency-stop` after healthy monitoring checks.
 
-The API and development server are intentionally bound to `127.0.0.1`. Do not expose them on a public or LAN interface: the dashboard is a local read-only view, not an authenticated remote service. It does not place or modify orders.
+The API and development server are intentionally bound to `127.0.0.1` and reject non-loopback `Host` headers and client addresses. Generate local operator credentials with `.\.venv\Scripts\python.exe main.py --generate-dashboard-credentials` and set `DASHBOARD_USERNAME`, `DASHBOARD_PASSWORD_HASH` and `DASHBOARD_SECRET_KEY` in `.env`. When authentication is not configured, read-only dashboard access is allowed on loopback but all operator actions (approvals, reconciliation, history sync, emergency stop) are disabled. Never expose the API on a LAN or public interface.
 
 MT5 integration tests are read-only: they verify the demo account, symbol specification, prices, candles, persistence, data health and reconnect behaviour, and place no orders.
 
 Broker calendar rules are configurable in `.env`: `GOLDEN_EYE_BROKER_HOLIDAYS` (closed dates), `GOLDEN_EYE_DAILY_BREAK_SERVER_HOURS` (daily rollover break in broker time) and `GOLDEN_EYE_EARLY_CLOSE_DATES` (dates with an early close). They were calibrated from observed MetaQuotes-Demo data: holidays, a 23:00–00:00 server break, and early closes at 20:00 server time on US holiday eves (2026-05-25, 2026-06-19, 2026-07-03, 2026-09-07, 2026-11-26, 2026-11-27). Update them if your broker differs.
+
+## Desktop packaging
+
+The bundled UI can be served by the API itself and started from a single loopback launcher:
+
+```powershell
+.\.venv\Scripts\python.exe desktop\launcher.py --validate-only
+.\.venv\Scripts\python.exe desktop\launcher.py --no-browser
+```
+
+`startup_validation` refuses live autonomous mode, requires demo authorization for any order-permitting mode, copies a credential-sanitized `.env` from `.env.example` when absent, and reports the effective mode, news gate, auth status and bundled UI state. The launcher binds strictly to `127.0.0.1`; origin checks now cover every request, including static UI assets.
+
+To freeze a portable onedir bundle, build `frontend/dist` first (`npm run build`), install PyInstaller separately in `.venv` (`pip install pyinstaller==6.*`), then run `powershell -ExecutionPolicy Bypass -File desktop\build.ps1`. The spec `desktop\golden_eye.spec` bundles `desktop\launcher.py`, `frontend/dist` and `.env.example`, never credentials. In frozen mode the launcher keeps `.env` and the SQLite database in `%APPDATA%\GoldenEye` so local settings persist across runs, while serving bundled static assets from the extracted package. The verified onedir bundle is `desktop\dist\GoldenEye\GoldenEye.exe` (~13 MB): `--validate-only`, `/api/health` and `/` were tested on `127.0.0.1`. No installer signing or administrator privileges are required.
 
 ## Development log
 
@@ -200,7 +221,26 @@ Broker calendar rules are configurable in `.env`: `GOLDEN_EYE_BROKER_HOLIDAYS` (
 - **Stage 13 — forward paper evidence — 2026-12-22:** Added `forward/evidence.py` and `--forward-record`, `--forward-resolve`, `--forward-summary` (`--forward-json`) to accumulate genuine out-of-time demo evidence without placing orders. `--forward-record` requires healthy monitoring, a clear emergency stop and a fresh H1 close within 5 minutes (otherwise it idempotently records a `forward_paper_skipped` event), then evaluates closed-candle intelligence, strategy and the independent risk engine using that day's accumulated paper trades/losses, and writes a `pending` `forward_paper_trade` row to the existing SQLite journal. `--forward-resolve` fills from the first M5 bar at/after the decision close using the Stage 9 bid/ask, spread, adverse slippage, minimum R:R re-pricing and broker stop-level checks, then resolves stop-first or target using only subsequent M5 bars (48h time exit), attributing commission, spread, slippage and swap. `--forward-summary` reports closed/pending/cancelled counts, net P&L, expectancy, drawdown and cost totals, with `evidence_sufficient=False` until at least 30 closed paper trades over 14 days and `deployment_ready=False` always. Live CLI verified the stale-data block, the healthy missed-window skip, empty resolution and the insufficient-evidence summary; deterministic tests cover stop-first resolution, no pre-decision bars, wide-spread/R:R cancellation and summary gating. `pytest tests -q` with live MT5 integration enabled → 146 passed.
 - **Stage 14 — dashboard advisory and forward evidence — 2026-12-22:** Replaced the placeholder "AI advisory unavailable" panel with the verified deterministic advisory notes from `AdvisoryEngine` (market, strategy and risk categories with exact evidence and blocked states) and added a read-only Forward paper evidence panel showing closed/pending/cancelled counts, net P&L, expectancy, win rate, drawdown, span, evidence gate notes and cost disclaimers. The snapshot API now exposes `ai.advisory` and `forward`; no LLM, no invented values and no order controls were added. Added a live integration test for the snapshot payload; `pytest tests -q` with live MT5 integration enabled → 147 passed; `npm run build` (`tsc -b && vite build`) clean.
 
+- **Stage 15 — 2026-12-23:** Completed and verified the final safety and delivery slices: aligned master risk defaults (`0.25%` risk, `0.5%` daily, `1.5%` weekly, 2 trades/day, 2 consecutive losses, min 1:4 RR, min score 80), `HUMAN_APPROVED_DEMO` approval-to-execution path with idempotency and revalidation, fail-closed economic news gate, mandatory ICC/AMD state machine, client order tags/duplicate suppression/slippage checks/reconciliation with protective-order verification, loopback dashboard authentication with PBKDF2 + signed sessions and fail-closed mutations, optional read-only external AI advisory, and single-process loopback desktop packaging. `GOLDEN_EYE_RUN_MT5_TESTS=1` + `pytest -q tests` → **191 passed**, 1 deprecation warning; `npm run build`, `main.py --check-mt5`, `main.py --reconcile-executions`, dashboard API smoke, loopback launcher smoke, PyInstaller onedir build (`desktop/dist/GoldenEye/GoldenEye.exe`) and PostgreSQL 16.2 compatibility smoke all passed. Effective mode `ANALYSIS_ONLY`, `orders_permitted=False`, live journal `order_dispatch=0`, no orders placed.
+
+## Delivery sign-off (Stage 15)
+
+Implemented and verified through Stage 15: core foundation, read-only MT5, reliable candle persistence, deterministic intelligence, strategy, independent risk, execution validation and guarded demo dispatch, persistent journal, backtesting plus cost/split robustness, monitoring/emergency stop, loopback dashboard, deterministic and optional external AI advisory, forward paper evidence, news fail-safe, ICC/AMD state machine, human approval flow, idempotent execution/reconciliation, dashboard auth, and desktop packaging.
+
+Verification performed on the demo environment:
+
+- `GOLDEN_EYE_RUN_MT5_TESTS=1` + `python -m pytest -q tests`: **191 passed**, 1 deprecation warning.
+- `python main.py --check-mt5`: `MetaQuotes-Demo` account verified, `XAUUSD` spread 15 points, D1/H4/H1/M15/M5 healthy, no orders placed.
+- `python main.py --reconcile-executions`: `pending=0 protected=0 unprotected=0 closed=0 unreconciled=0 alerts=none`.
+- Dashboard API smoke: `/api/health`, `/api/auth/status`, `/api/dashboard` → `200`; loopback origin enforced; unauthenticated approve → `503`; effective mode `ANALYSIS_ONLY`, `orders_permitted=False`, news gate `allow_new_entries=False`, live journal `order_dispatch=0`.
+- `npm run build` and `python desktop/launcher.py --validate-only`: passed; live loopback launcher smoke `health=ok`, `/` → `200`.
+- `desktop\build.ps1` → `desktop\dist\GoldenEye\GoldenEye.exe`: `--validate-only`, `/api/health` and `/` verified on `127.0.0.1`; frozen `.env`, SQLite DB and logs persist in `%APPDATA%\GoldenEye`.
+- PostgreSQL 16.2 compatibility (ephemeral local server via `pgserver` + `psycopg`): all 4 SQLAlchemy tables created, `CandleRepository.upsert/load`, `TradeJournal.record/event_by_key` and `database_health` passed.
+
+Safety posture: `ANALYSIS_ONLY` by default, no hardcoded credentials, no live trading, no orders sent during verification, no default dashboard password, and no remote exposure.
+
 ## Outstanding
 
 - Stage 9 baseline **PASS** (48 trades, expectancy +1.96 after 17.70 costs, max DD 42.04, 5/5 positive walk-forward folds) but the 12-scenario cost/split robustness check is **7/12 PASS (`robust=False`)** — especially sensitive to wider spreads and split boundaries. Keep `ANALYSIS_ONLY`; do not enable autonomous order submission.
 - Stage 10 monitoring, Stage 11 dashboard, Stage 12 advisory layer, Stage 13 forward paper ledger and Stage 14 read-only dashboard integration are implemented; a polished dashboard, advisory note or short forward sample does not establish profitability. Remote dashboard access and order execution controls are intentionally not enabled.
+- PostgreSQL 16.2 schema/repository compatibility is verified on an ephemeral local server; SQLite remains the default local store and no persistent PostgreSQL service is configured. A PyInstaller onedir bundle is built and smoke-tested, but no signed installer has been created; rebuilding requires PyInstaller in `.venv` and `frontend/dist`.

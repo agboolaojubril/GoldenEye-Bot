@@ -72,6 +72,11 @@ function App() {
   const [historyMessage, setHistoryMessage] = useState("");
   const [shutdownBusy, setShutdownBusy] = useState(false);
   const [actionError, setActionError] = useState("");
+  const [busy, setBusy] = useState<string | null>(null);
+  const [authStatus, setAuthStatus] = useState<{ configured: boolean; authenticated: boolean } | null>(null);
+  const [loginUsername, setLoginUsername] = useState("");
+  const [loginPassword, setLoginPassword] = useState("");
+  const [loginError, setLoginError] = useState("");
   const shutdownDialog = useRef<HTMLDialogElement>(null);
   const shutdownTrigger = useRef<HTMLButtonElement>(null);
   const shutdownHeading = useRef<HTMLHeadingElement>(null);
@@ -81,7 +86,7 @@ function App() {
     if (refreshInFlight.current) return refreshInFlight.current;
     const request = (async () => {
       try {
-        const response = await fetch("/api/dashboard", { cache: "no-store" });
+        const response = await fetch("/api/dashboard", { cache: "no-store", credentials: "same-origin" });
         if (!response.ok) {
           const body = (await response.json().catch(() => null)) as
             | { detail?: string }
@@ -106,6 +111,13 @@ function App() {
       if (refreshInFlight.current === request) refreshInFlight.current = null;
     });
     return request;
+  }, []);
+
+  useEffect(() => {
+    void fetch("/api/auth/status", { credentials: "same-origin" })
+      .then((response) => (response.ok ? response.json() : null))
+      .then((status) => setAuthStatus(status as { configured: boolean; authenticated: boolean } | null))
+      .catch(() => setAuthStatus(null));
   }, []);
 
   useEffect(() => {
@@ -190,12 +202,66 @@ function App() {
     }
   };
 
+  const act = async (label: string, path: string) => {
+    setBusy(label);
+    setActionError("");
+    try {
+      const response = await fetch(path, { method: "POST", credentials: "same-origin" });
+      const result = (await response.json()) as { detail?: string };
+      if (!response.ok) throw new Error(result.detail || `${label} failed.`);
+      await refresh();
+    } catch (reason) {
+      setActionError(reason instanceof Error ? reason.message : `${label} failed.`);
+    } finally {
+      setBusy(null);
+    }
+  };
+
   const lastUpdated = useMemo(
     () => (data ? timestamp(data.generated_at) : "Not yet received"),
     [data],
   );
 
   const navigateTo = () => setMenuOpen(false);
+
+  const submitLogin = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setLoginError("");
+    try {
+      const response = await fetch("/api/auth/login", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ username: loginUsername, password: loginPassword }),
+      });
+      if (!response.ok) {
+        const body = (await response.json().catch(() => null)) as { detail?: string } | null;
+        throw new Error(body?.detail || "Sign-in failed.");
+      }
+      setLoginPassword("");
+      setAuthStatus({ configured: true, authenticated: true });
+      await refresh();
+    } catch (reason) {
+      setLoginError(reason instanceof Error ? reason.message : "Sign-in failed.");
+    }
+  };
+
+  if (authStatus?.configured && !authStatus.authenticated) {
+    return (
+      <main className="app-shell" style={{ display: "grid", placeItems: "center", minHeight: "100vh" }}>
+        <form className="panel" onSubmit={submitLogin} style={{ maxWidth: 380, width: "100%" }}>
+          <p className="panel-kicker">LOCAL OPERATOR ACCESS</p>
+          <h1 className="panel-title" style={{ fontSize: "1.25rem", marginBottom: 12 }}>Sign in to GOLDEN EYE</h1>
+          <label className="muted-label" htmlFor="login-username">Username</label>
+          <input id="login-username" style={{ display: "block", width: "100%", marginTop: 4, padding: "8px 10px", borderRadius: 6, border: "1px solid var(--border)", background: "var(--surface-raised)", color: "var(--text)" }} autoComplete="username" value={loginUsername} onChange={(event) => setLoginUsername(event.target.value)} required />
+          <label className="muted-label" htmlFor="login-password" style={{ display: "block", marginTop: 10 }}>Password</label>
+          <input id="login-password" style={{ display: "block", width: "100%", marginTop: 4, padding: "8px 10px", borderRadius: 6, border: "1px solid var(--border)", background: "var(--surface-raised)", color: "var(--text)" }} type="password" autoComplete="current-password" value={loginPassword} onChange={(event) => setLoginPassword(event.target.value)} required />
+          {loginError && <p className="panel-note" style={{ color: "#f59e0b" }}>{loginError}</p>}
+          <button className="button button-gold" type="submit" style={{ marginTop: 14 }}>Sign in</button>
+        </form>
+      </main>
+    );
+  }
   const closeShutdownDialog = () => {
     shutdownDialog.current?.close();
     shutdownTrigger.current?.focus();
@@ -269,6 +335,11 @@ function App() {
             <button className="button button-quiet" onClick={() => void refresh()} type="button">
               Refresh data
             </button>
+            {authStatus?.configured && authStatus.authenticated && (
+              <button className="button button-quiet" type="button" onClick={() => void fetch("/api/auth/logout", { method: "POST", credentials: "same-origin" }).then(() => setAuthStatus({ configured: true, authenticated: false }))}>
+                Sign out
+              </button>
+            )}
           </div>
         </header>
 
@@ -407,11 +478,42 @@ function App() {
                 {data.signals.length ? (
                   <div className="table-scroll" tabIndex={0} aria-label="Scrollable current signals">
                     <table>
-                      <thead><tr><th>Symbol</th><th>Direction</th><th>Score</th><th>Entry</th><th>Stop</th><th>Target</th><th>R:R</th><th>Risk check</th><th>Size</th></tr></thead>
+                      <thead><tr><th>Symbol</th><th>Direction</th><th>Score</th><th>Entry</th><th>Stop</th><th>Target</th><th>R:R</th><th>ICC / AMD</th><th>Risk check</th><th>Size</th></tr></thead>
                       <tbody>{data.signals.map((signal, index) => <SignalRow key={`${signal.direction}-${index}`} signal={signal} />)}</tbody>
                     </table>
                   </div>
                 ) : <EmptyState title="No current signals" description="No setup currently meets the strategy rules. New data is checked on the next refresh." />}
+                <div className="divider" />
+                <p className="panel-kicker">HUMAN APPROVAL QUEUE</p>
+                <h3 className="panel-title" style={{fontSize:"1rem", marginBottom:10}}>
+                  {data.connection.operating_mode === "HUMAN_APPROVED_DEMO"
+                    ? "Pending approvals (approval submits a demo order after revalidation)"
+                    : "Pending approvals (decision recorded only; no orders sent)"}
+                </h3>
+                {data.pending_approvals.length ? (
+                  <div className="table-scroll" tabIndex={0} aria-label="Pending trade approvals">
+                    <table>
+                      <thead><tr><th>Time</th><th>Direction</th><th>Score</th><th>Entry</th><th>Stop</th><th>Target</th><th>Lots</th><th>Action</th></tr></thead>
+                      <tbody>{data.pending_approvals.map((item) => (
+                        <tr key={item.event_key}>
+                          <td>{timestamp(item.event_time)}</td>
+                          <td><span className={`side ${item.direction === "BULLISH" ? "bullish" : "bearish"}`}>{item.direction}</span></td>
+                          <td>{item.score ?? "-"}</td>
+                          <td>{price(item.entry)}</td>
+                          <td>{price(item.stop_loss)}</td>
+                          <td>{price(item.take_profit)}</td>
+                          <td>{number(item.volume, 2)}</td>
+                          <td>
+                            <div style={{display:"flex", gap:8}}>
+                              <button className="btn" onClick={() => act("Approve trade", `/api/approvals/${encodeURIComponent(item.event_key)}/approve`)} disabled={busy !== null}>Approve</button>
+                              <button className="btn ghost" onClick={() => act("Reject trade", `/api/approvals/${encodeURIComponent(item.event_key)}/reject`)} disabled={busy !== null}>Reject</button>
+                            </div>
+                          </td>
+                        </tr>
+                      ))}</tbody>
+                    </table>
+                  </div>
+                ) : <EmptyState title="No pending approvals" description="Risk-approved proposals will appear here and wait for your explicit decision. Approval does not place an order in this slice." />}
                 {data.strategy_rejections.length > 0 && (
                   <details className="details-block">
                     <summary>View {data.strategy_rejections.length} strategy rejection{data.strategy_rejections.length === 1 ? "" : "s"}</summary>
@@ -464,13 +566,25 @@ function App() {
                   <DataPair label="Consecutive losses" value={number(data.risk.consecutive_losses, 0)} />
                 </div>
                 <p className="panel-note">Realised risk usage is based on closed trades in the local journal. Sync MT5 history to refresh it.</p>
+                <div className="data-grid risk-facts" style={{marginTop:12}}>
+                  <DataPair label="News gate" value={data.news.allow_new_entries ? "Entries allowed" : "New entries blocked"} />
+                  <DataPair label="Calendar" value={data.news.calendar_available ? (data.news.calendar_reliable ? "Connected" : "Unreliable / stale") : "Unavailable"} />
+                </div>
+                {data.news.reasons.length > 0 && <p className="panel-note" style={{color:"#f59e0b"}}>News fail-safe: {data.news.reasons.join(", ")}.</p>}
+                <div className="data-grid risk-facts" style={{marginTop:12}}>
+                  <DataPair label="Pending order dispatches" value={number(data.reconciliation.pending_dispatches, 0)} />
+                  <DataPair label="Protection alerts" value={number(data.reconciliation.protection_alerts.length, 0)} />
+                </div>
+                <button type="button" className="button button-quiet" disabled={busy !== null} onClick={() => void act("Reconcile executions", "/api/executions/reconcile")}>
+                  {busy === "Reconcile executions" ? "Reconciling..." : "Reconcile executions"}
+                </button>
               </Panel>
 
               <section className="content-grid">
                 <Panel id="ai-analysis" title="AI analysis" eyebrow="DETERMINISTIC ADVISORY">
                   <div className="empty-status">
                     <span className="status-symbol" aria-hidden="true">AI</span>
-                    <div><strong>{data.ai.available ? "Read-only advisory active" : "AI advisory unavailable"}</strong><p>{data.ai.message}</p><small>{data.ai.advisory.disclaimer}</small></div>
+                    <div><strong>{data.ai.available ? `Read-only advisory active (${data.ai.provider})` : "External AI unavailable; deterministic advisory active"}</strong><p>{data.ai.message}</p><small>{data.ai.advisory.disclaimer}</small></div>
                   </div>
                   <ul className="advisory-list">
                     {data.ai.advisory.notes.map((note, index) => (
@@ -626,7 +740,7 @@ function EmptyState({ title, description }: { title: string; description: string
 }
 
 function SignalRow({ signal }: { signal: Signal }) {
-  return <tr><td className="strong-cell">{signal.symbol}</td><td><StatusPill value={signal.direction} /></td><td>{signal.score}</td><td className="numeric">{price(signal.entry)}</td><td className="numeric">{price(signal.stop_loss)}</td><td className="numeric">{price(signal.take_profit)}</td><td>{number(signal.risk_reward)}R</td><td><StatusPill value={signal.risk_status} />{signal.risk_reasons.length > 0 && <small className="row-note">{signal.risk_reasons.join(", ")}</small>}</td><td>{signal.lot_size == null ? "Unavailable" : number(signal.lot_size, 2)}</td></tr>;
+  return <tr><td className="strong-cell">{signal.symbol}</td><td><StatusPill value={signal.direction} /></td><td>{signal.score}</td><td className="numeric">{price(signal.entry)}</td><td className="numeric">{price(signal.stop_loss)}</td><td className="numeric">{price(signal.take_profit)}</td><td>{number(signal.risk_reward)}R</td><td>{signal.icc_phase} / {signal.amd_phase}<small className="row-note">{signal.entry_model}</small></td><td><StatusPill value={signal.risk_status} />{signal.risk_reasons.length > 0 && <small className="row-note">{signal.risk_reasons.join(", ")}</small>}</td><td>{signal.lot_size == null ? "Unavailable" : number(signal.lot_size, 2)}</td></tr>;
 }
 
 function PositionTable({ positions, code }: { positions: Position[]; code: string }) {

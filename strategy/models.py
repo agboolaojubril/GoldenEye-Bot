@@ -27,6 +27,9 @@ class SetupProposal:
     session: str
     spread_points: int
     volatility_regime: str
+    icc_phase: str = "none"
+    amd_phase: str = "none"
+    entry_model: str = "none"
 
 
 @dataclass(frozen=True)

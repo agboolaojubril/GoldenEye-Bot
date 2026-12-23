@@ -14,6 +14,7 @@ from intelligence.models import (
 )
 from intelligence.session_behaviour import session_for_time
 from intelligence.setup_scoring import score_setup
+from strategy.icc_amd import evaluate_icc_amd
 from strategy.models import RejectedSetup, SetupProposal, StrategyResult
 
 
@@ -165,6 +166,16 @@ class StrategyEngine:
                 report, direction, breakdown.score, ("insufficient_confirmations",), created_at
             )
 
+        sequence = evaluate_icc_amd(report, direction, entry, self.config)
+        if not sequence.complete:
+            return self._reject(
+                report,
+                direction,
+                breakdown.score,
+                ("icc_sequence_incomplete", *sequence.reasons),
+                created_at,
+            )
+
         proposal = SetupProposal(
             symbol=report.symbol,
             direction=direction,
@@ -189,6 +200,9 @@ class StrategyEngine:
             session=session.value,
             spread_points=context.spread_points,
             volatility_regime=setup.volatility.regime.value,
+            icc_phase=sequence.phase.value,
+            amd_phase=sequence.amd_phase.value,
+            entry_model=sequence.entry_model,
         )
         return _DirectionOutcome(proposal=proposal, rejection=None)
 

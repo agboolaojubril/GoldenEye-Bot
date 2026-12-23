@@ -29,6 +29,20 @@ def test_demo_mode_is_blocked_without_authorization() -> None:
     assert "DEMO_AUTHORIZED=false" in settings.mode_blockers
 
 
+def test_human_approved_demo_mode_requires_demo_authorization() -> None:
+    settings = Settings(core=CoreSettings(trading_mode=TradingMode.HUMAN_APPROVED_DEMO))
+    assert settings.effective_mode is TradingMode.ANALYSIS_ONLY
+    assert settings.orders_permitted is False
+    assert "DEMO_AUTHORIZED=false" in settings.mode_blockers
+    unlocked = Settings(
+        core=CoreSettings(
+            trading_mode=TradingMode.HUMAN_APPROVED_DEMO, demo_authorized=True
+        )
+    )
+    assert unlocked.effective_mode is TradingMode.HUMAN_APPROVED_DEMO
+    assert unlocked.orders_permitted is True
+
+
 def test_live_mode_is_blocked_without_every_gate() -> None:
     core = CoreSettings(
         trading_mode=TradingMode.LIVE_AUTONOMOUS,

@@ -16,6 +16,7 @@ class RiskContext:
     consecutive_losses: int = 0
     spread_points: int = 0
     emergency_stop: bool = False
+    news_block_reasons: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)

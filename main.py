@@ -17,6 +17,20 @@ from config.strategy_config import TIMEFRAMES
 logger = get_logger("golden_eye")
 
 
+def _news_block_reasons(settings: Settings, now: int) -> tuple[str, ...]:
+    from config.news_config import NewsConfig
+    from news.calendar import build_calendar_provider
+    from news.gate import NewsGate
+
+    config = NewsConfig(
+        max_calendar_staleness_seconds=getattr(settings.news, "max_staleness_seconds", 3600)
+    )
+    decision = NewsGate(config).evaluate(build_calendar_provider(settings).snapshot(now, config), now)
+    if not decision.allow_new_entries:
+        logger.warning("New entries blocked by news gate: %s", ", ".join(decision.reasons))
+    return decision.reasons
+
+
 def report_mode(settings: Settings) -> None:
     logger.info("Requested mode: %s", settings.core.trading_mode.value)
     logger.info("Effective mode: %s", settings.effective_mode.value)
@@ -313,6 +327,7 @@ def evaluate_risk(settings: Settings) -> int:
                 consecutive_losses=0,
                 spread_points=context.spread_points,
                 emergency_stop=EmergencyStopStore(session_factory()).is_active(),
+                news_block_reasons=_news_block_reasons(settings, tick.time),
             )
 
             if not strategy_result.proposals:
@@ -406,6 +421,7 @@ def execute_dry_run(settings: Settings) -> int:
                 consecutive_losses=0,
                 spread_points=context.spread_points,
                 emergency_stop=EmergencyStopStore(session_factory()).is_active(),
+                news_block_reasons=_news_block_reasons(settings, tick.time),
             )
             executor = ExecutionEngine(connector, settings)
             positions = executor.open_positions(symbol)
@@ -893,6 +909,7 @@ def run_advisory(settings: Settings, *, json_report: bool = False) -> int:
                     consecutive_losses=0,
                     spread_points=spread_points,
                     emergency_stop=monitor.emergency_stop.active,
+                    news_block_reasons=_news_block_reasons(settings, tick.time),
                 ),
                 spec,
             ) if strategy_result.proposals else None
@@ -1086,6 +1103,7 @@ def run_forward_record(settings: Settings, *, json_report: bool = False) -> int:
             consecutive_losses=daily_consecutive_losses(ledger.closed_outcomes(), decision_day),
             spread_points=spread_points,
             emergency_stop=False,
+            news_block_reasons=_news_block_reasons(settings, tick.time),
         )
         risk_result = (
             RiskEngine().evaluate(
@@ -1305,6 +1323,16 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="GOLDEN EYE AI")
     parser.add_argument("--check-mt5", action="store_true", help="Run read-only MT5 diagnostic")
     parser.add_argument(
+        "--generate-dashboard-credentials",
+        action="store_true",
+        help="Generate a PBKDF2 password hash and session secret for the local dashboard",
+    )
+    parser.add_argument(
+        "--reconcile-executions",
+        action="store_true",
+        help="Reconcile in-flight order dispatches and verify protective SL/TP",
+    )
+    parser.add_argument(
         "--sync-market-data",
         action="store_true",
         help="Sync XAUUSD candles into local SQLite and report data health",
@@ -1482,6 +1510,32 @@ def main() -> int:
         return analyse_market(settings)
     if arguments.sync_market_data:
         return sync_market_data(settings)
+    if arguments.generate_dashboard_credentials:
+        from getpass import getpass
+
+        from backend.api.auth import generate_secret_key, hash_password
+
+        password = getpass("Dashboard password: ")
+        if len(password) < 12:
+            logger.error("Dashboard password must be at least 12 characters")
+            return 1
+        print("DASHBOARD_PASSWORD_HASH=" + hash_password(password))
+        print("DASHBOARD_SECRET_KEY=" + generate_secret_key())
+        return 0
+    if arguments.reconcile_executions:
+        from execution.reconciliation import reconcile_executions
+
+        report = reconcile_executions(settings, halt_on_unreconciled=True)
+        logger.info(
+            "Reconciliation: pending=%s protected=%s unprotected=%s closed=%s unreconciled=%s alerts=%s",
+            report.pending_dispatches,
+            report.reconciled_protected,
+            report.reconciled_unprotected,
+            report.reconciled_closed,
+            report.unreconciled_blocked,
+            ", ".join(report.alerts) or "none",
+        )
+        return 0 if report.unreconciled_blocked == 0 and not report.unprotected_positions else 1
     if arguments.check_mt5:
         return check_mt5(settings)
 
