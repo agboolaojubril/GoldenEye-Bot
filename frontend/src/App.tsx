@@ -4,7 +4,10 @@ import type { DashboardData, JournalEvent, Position, Signal } from "./types";
 
 const navigation = [
   ["overview", "Overview"],
+  ["chart", "Live XAUUSD"],
   ["intelligence", "Market intelligence"],
+  ["timeframes", "Multi-timeframe"],
+  ["icc-amd", "ICC & AMD"],
   ["signals", "Trading signals"],
   ["positions", "Open positions"],
   ["history", "Order history"],
@@ -321,6 +324,13 @@ function App() {
             <div className="crumb">Terminal <span>/</span> Overview</div>
           </div>
           <div className="topbar-actions">
+            {data?.market && (
+              <div className="topbar-instrument" aria-label="Live gold market quote">
+                <span>{data.market.symbol}</span>
+                <strong>{price(data.market.price)}</strong>
+                <small>{number(data.market.spread_points, 0)} pts</small>
+              </div>
+            )}
             <span className={`status-chip${data?.connection.connected === undefined ? "" : data.connection.connected ? " good" : " bad"}`}>
               <span className="status-dot" aria-hidden="true" />
               {data?.connection.connected === undefined
@@ -422,6 +432,34 @@ function App() {
                 <MetricCard label="Current spread" value={`${number(data.market.spread_points, 0)} pts`} detail={`${price(data.market.spread_price)} price units`} />
               </section>
 
+              <section className="market-command-strip" aria-label="Verified market status">
+                <div>
+                  <span className="muted-label">Market bias</span>
+                  <strong>{formatDirection(data.market.direction)}</strong>
+                </div>
+                <div>
+                  <span className="muted-label">Trading session</span>
+                  <strong>{formatDirection(data.market.session)}</strong>
+                </div>
+                <div>
+                  <span className="muted-label">Daily risk usage</span>
+                  <strong>{number(data.risk.daily_usage * 100, 1)}%</strong>
+                </div>
+                <div>
+                  <span className="muted-label">Weekly risk usage</span>
+                  <strong>{number(data.risk.weekly_usage * 100, 1)}%</strong>
+                </div>
+                <div>
+                  <span className="muted-label">Recent setups</span>
+                  <strong>{data.signals.length}</strong>
+                </div>
+                <div>
+                  <span className={`status-dot ${data.connection.connected ? "good" : "bad"}`} aria-hidden="true" />
+                  <span className="muted-label">MT5</span>
+                  <strong>{data.connection.connected ? "Connected" : "Unavailable"}</strong>
+                </div>
+              </section>
+
               <section className="content-grid lead-grid">
                 <Panel id="chart" title={`Live ${data.market.symbol} chart`} eyebrow={`MARKET · ${data.chart.timeframe}`}>
                   <CandleChart candles={data.chart.candles} symbol={data.market.symbol} />
@@ -472,6 +510,44 @@ function App() {
                   </table>
                 </div>
                 <p className="table-hint">Scroll horizontally to view all columns.</p>
+              </Panel>
+
+              <Panel id="icc-amd" title="ICC & AMD analysis" eyebrow="ENTRY STATE MACHINE" className="section-panel">
+                {data.signals.length ? (
+                  <div className="icc-amd-grid">
+                    {data.signals.map((signal, index) => (
+                      <article className="icc-amd-card" key={`${signal.direction}-${index}`}>
+                        <div className="icc-amd-heading">
+                          <div>
+                            <span className="muted-label">{signal.direction} SETUP</span>
+                            <strong>{signal.symbol}</strong>
+                          </div>
+                          <StatusPill value={signal.risk_status} />
+                        </div>
+                        <div className="icc-amd-phases">
+                          <div>
+                            <span className="muted-label">ICC phase</span>
+                            <strong>{signal.icc_phase}</strong>
+                          </div>
+                          <span className="phase-arrow" aria-hidden="true">→</span>
+                          <div>
+                            <span className="muted-label">AMD phase</span>
+                            <strong>{signal.amd_phase}</strong>
+                          </div>
+                        </div>
+                        <DataPair label="Entry model" value={signal.entry_model} />
+                        <DataPair label="Setup score" value={number(signal.score, 0)} />
+                        <DataPair label="Risk / reward" value={`${number(signal.risk_reward)}R`} />
+                      </article>
+                    ))}
+                  </div>
+                ) : (
+                  <EmptyState
+                    title="No validated ICC / AMD setup"
+                    description="The state machine has no current proposal that passed the verified strategy conditions."
+                  />
+                )}
+                <p className="panel-note">ICC and AMD phases are displayed only for risk-reviewed strategy proposals. They are not independent trade instructions.</p>
               </Panel>
 
               <Panel id="signals" title="Trading signals" eyebrow="CURRENT STRATEGY OUTPUT" className="section-panel">
