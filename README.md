@@ -77,6 +77,8 @@ Autonomous, conservative XAUUSD trading system built around MetaTrader 5. **Educ
 | Loopback dashboard authentication with fail-closed mutations | Done |
 | Optional read-only external AI advisory with deterministic fallback | Done |
 | Loopback desktop launcher and PyInstaller spec | Done |
+| Electron Windows shell with the shared loopback backend | Done |
+| Desktop and web dashboard Playwright browser coverage | Done |
 | Stage 15 full verification | Done — 191 passed |
 
 ## Design rules
@@ -120,7 +122,7 @@ monitoring/          Health checks, alerts, persistent emergency stop
 storage/             Database engine, ORM models, candle repository
 backend/             FastAPI application, schemas, services
 frontend/            React + TypeScript trading dashboard
-desktop/             Loopback single-process launcher and PyInstaller spec
+desktop/             Loopback launcher, PyInstaller backend and Electron Windows shell
 tests/               unit / integration / backtesting
 data/                Local SQLite database (ignored by Git)
 logs/                Rotating log files (ignored by Git)
@@ -202,6 +204,24 @@ The bundled UI can be served by the API itself and started from a single loopbac
 `startup_validation` refuses live autonomous mode, requires demo authorization for any order-permitting mode, copies a credential-sanitized `.env` from `.env.example` when absent, and reports the effective mode, news gate, auth status and bundled UI state. The launcher binds strictly to `127.0.0.1`; origin checks now cover every request, including static UI assets.
 
 To freeze a portable onedir bundle, build `frontend/dist` first (`npm run build`), install PyInstaller separately in `.venv` (`pip install pyinstaller==6.*`), then run `powershell -ExecutionPolicy Bypass -File desktop\build.ps1`. The spec `desktop\golden_eye.spec` bundles `desktop\launcher.py`, `frontend/dist` and `.env.example`, never credentials. In frozen mode the launcher keeps `.env` and the SQLite database in `%APPDATA%\GoldenEye` so local settings persist across runs, while serving bundled static assets from the extracted package. The verified onedir bundle is `desktop\dist\GoldenEye\GoldenEye.exe` (~13 MB): `--validate-only`, `/api/health` and `/` were tested on `127.0.0.1`. No installer signing or administrator privileges are required.
+
+### Electron Windows application
+
+The Electron package is a native window shell only. Web and desktop interfaces both call the same FastAPI backend and trading modules; Electron does not contain a trading engine or duplicate strategy/risk/execution code.
+
+```powershell
+# Run the web dashboard and Electron shell together during development
+cd frontend
+npm run dev
+cd ..\desktop\electron
+npm start
+
+# Build the frontend, PyInstaller backend and unsigned NSIS installer
+cd ..\..
+powershell -ExecutionPolicy Bypass -File desktop\build-electron.ps1
+```
+
+The development shell starts `uvicorn backend.api.app:app` on `127.0.0.1:8000` and opens the Vite dashboard on `127.0.0.1:5173`. The packaged shell starts the bundled PyInstaller backend executable and loads the dashboard from `127.0.0.1:8000`. The installer is written to `desktop\electron\dist\GoldenEye-Setup-1.0.0.exe`.
 
 ## Development log
 
